@@ -3,7 +3,7 @@
 Code for the paper *Trajectory Replay in Sequential Flow Matching:
 Concentration & Coverage*, available on arXiv as
 [arXiv:2611.38694](https://arxiv.org/abs/2611.38694). A copy of the PDF is in
-[`paper/`](paper/TrajReplayConcentrationCoverage_preprint.pdf).
+[`paper/`](paper/arXiv-2611.38694v1.pdf).
 
 When flow matching is trained on sequences, the best velocity field you can
 fit to a finite set of stored transitions (assuming no limit on model capacity) is
@@ -25,7 +25,7 @@ inherit.
 ## What's here
 
 ```
-paper/                        a copy of the paper (PDF)
+paper/                        copies of the paper (arXiv v1 PDF and the earlier preprint)
 fm_replay/                    closed-form experiments, paper Sections 6.1-6.3
   experiments/                onset.py, coverage.py, anisotropy.py
   figures/                    one plotting module per figure
