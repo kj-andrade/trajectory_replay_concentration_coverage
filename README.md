@@ -1,9 +1,9 @@
 # Trajectory replay in sequential flow matching
 
-Code for the preprint *Trajectory Replay in Sequential Flow Matching:
-Concentration & Coverage*  The paper is in
-[`paper/`](paper/TrajReplayConcentrationCoverage_preprint.pdf). The paper is
-currently being edited and the final version will be pushed to arXiv soon.
+Code for the paper *Trajectory Replay in Sequential Flow Matching:
+Concentration & Coverage*, available on arXiv as
+[arXiv:2611.38694](https://arxiv.org/abs/2611.38694). A copy of the PDF is in
+[`paper/`](paper/TrajReplayConcentrationCoverage_preprint.pdf).
 
 When flow matching is trained on sequences, the best velocity field you can
 fit to a finite set of stored transitions (assuming no limit on model capacity) is
@@ -25,7 +25,7 @@ inherit.
 ## What's here
 
 ```
-paper/                        the preprint (PDF)
+paper/                        a copy of the paper (PDF)
 fm_replay/                    closed-form experiments, paper Sections 6.1-6.3
   experiments/                onset.py, coverage.py, anisotropy.py
   figures/                    one plotting module per figure
@@ -115,10 +115,13 @@ and were fixed before the final runs.
 
 ```bibtex
 @misc{andrade2026replay,
-  title  = {Trajectory Replay in Sequential Flow Matching: Concentration \& Coverage},
-  author = {Andrade, Karan J. and Tobar, Felipe},
-  year   = {2026},
-  note   = {Preprint}
+  title         = {Trajectory Replay in Sequential Flow Matching: Concentration \& Coverage},
+  author        = {Andrade, Karan J. and Tobar, Felipe},
+  year          = {2026},
+  eprint        = {2611.38694},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ML},
+  url           = {https://arxiv.org/abs/2611.38694}
 }
 ```
 
