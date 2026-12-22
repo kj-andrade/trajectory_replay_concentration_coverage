@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Trajectory Replay in Sequential Flow Matching: Concentration &amp; Coverage</title>
+<meta name="description" content="When does a generative model trained on example sequences simply replay a stored memory, and is avoiding replay the same as being accurate? An interactive guide to the paper by Karan J. Andrade and Felipe Tobar.">
+<link rel="stylesheet" href="css/style.css?v=20">
+</head>
+<body>
+
+<div class="page">
+
+<!-- ================= TITLE ================= -->
+<h1 id="top">Trajectory Replay in Sequential Flow Matching: Concentration &amp; Coverage</h1>
+
+<p class="center"><b>Karan J. Andrade</b> and <b>Felipe Tobar</b><br>
+Department of Mathematics, Imperial College London</p>
+
+<p class="center">[ <a href="https://arxiv.org/abs/2611.38694">arXiv</a>
+| <a href="https://arxiv.org/pdf/2611.38694">PDF</a>
+| <a href="https://github.com/kj-andrade/trajectory_replay_concentration_coverage">Code (GitHub)</a>
+| <a href="#cite">BibTeX</a> ]</p>
+
+<p class="center small"><i>arXiv:2611.38694 [stat.ML]. This page serves as an informal guide to the paper.</i></p>
+
+<p class="center" style="margin-bottom:0"><canvas id="hero-canvas" aria-hidden="true"></canvas></p>
+<p class="center small" style="margin-top:.3em">A point (<span class="k-orange">orange</span>) travelling around the Lorenz attractor, consulting stored memories (<span class="k-blue">blue</span>). Thicker lines mean more weight.</p>
+
+<p>When generative models learn from sequences, when do they replay a memory, and is avoiding that equivalent to accuracy?</p>
+
+<!-- ================= 1. IDEA ================= -->
+<h2 id="idea">TL;DR for the paper</h2>
+<p>For those too busy for the informal guide; each section has interactive visualizations for intuition.</p>
+<ol>
+  <li><b>What even is <i>trajectory replay</i>?</b> The idealized model is a vote among memories. Train on stored examples as well as is mathematically possible (i.e. the ideal nonparametric case), and the model's answer becomes a <b>weighted vote</b> of those examples. If the vote becomes sharp enough, it just copies one memory.</li>
+  <li><b>Tracking the start of this copying behavior is tractable (approximately).</b> <span class="math">κ</span> compares how far apart memories are with how blurry the model is. Replay begins once <span class="math">κ</span> passes a level that grows only like <b>log&nbsp;M</b> (the bank size). More dimensions push <span class="math">κ</span> up.</li>
+  <li><b>Accuracy <span class="math">&ne;</span> avoiding copying.</b> Blurring the vote can stop copying, but the answer is still a mix of stored answers. If the memory bank doesn't contains the needed direction, <b>niether blurring nor sharpening can fix it</b>. There is a hard error floor.</li>
+</ol>
+
+<!-- ================= 2. SETTING ================= -->
+<h2 id="setting">Teaching a model to predict what comes next</h2>
+<p>Dynamical systems represent anything that changes with time (weather, fluids, a beating heart and much, much more). Chaotic systems like the Lorenz “butterfly” keep returning to similar regions, but never repeat exactly. That makes them a great test for what we're looking at here: is a model really <i>generalising</i>, or just <i>recalling</i> a near-identical moment?</p>
+<p><b>Flow matching</b> teaches a model at any current state an arrow (read: flow) saying <i>which way to move next</i>. We train it on a <span class="k-blue">memory bank</span>: <span class="math">M</span> stored moves taken from observed trajectories.</p>
+<p>The paper asks about the <i>best possible</i> model that could be learned from that bank (technically <i>idealized nonparametric model</i>).</p>
+
+<div class="fig">
+  <canvas id="story-canvas" role="img" aria-label="Animation: blue arrows accumulate on a Lorenz attractor as stored moves; then an orange point appears and a green arrow shows a weighted average of nearby stored moves."></canvas>
+  <p class="cap"><b>Figure 1.</b> The memory bank (animated). Each <span class="k-blue">blue arrow</span> is one stored move (“from this state, the system went that way”). A brand-new state <span class="k-orange">(orange)</span> has never been seen exactly, so the model answers by asking nearby memories, giving the <span class="k-green">green arrow</span>.</p>
+</div>
+
+<!-- ================= 3. VOTE ================= -->
+<h2 id="vote">The model is a weighted vote among memories</h2>
+<p>Every stored memory gets a vote, with those closer to the new state counting for more. How much more is determined by the <b>blur</b>.</p>
+
+<div class="fig">
+  <p class="readout">
+    Status: <span class="verdict mid" id="vote-verdict">…</span>
+    &nbsp;|&nbsp; Memories effectively voting: <b id="vote-ess">–</b>
+    &nbsp;|&nbsp; Error vs. truth: <b id="vote-err">–</b> <span class="bar"><i id="vote-err-bar" style="width:0"></i></span>
+  </p>
+  <p class="legend"><span><i class="dot" style="background:var(--blue)"></i>stored memory + where it went</span> <span><i class="dot" style="background:var(--orange);border:1px solid #000"></i>new query (drag it)</span> <span><i class="dot" style="background:var(--green)"></i>model’s answer</span> <span><i class="dot" style="background:#000"></i>true direction</span></p>
+  <svg id="vote-svg" role="img" aria-label="Sixteen stored memories, each with a blue arrow, around a spiral flow. A draggable orange query point connects to memories with lines whose thickness shows their weight. A green arrow shows the weighted-average answer; a dashed arrow shows the truth."></svg>
+  <fieldset>
+    <legend>Controls</legend>
+    <label for="vote-sigma">Blur:</label>
+    <input id="vote-sigma" type="range" min="0" max="1000" value="500">
+    <output id="vote-sigma-out">medium</output>
+    <br><span class="small">The dashed orange circle is the area that counts as “similar”.</span>
+    <div id="vote-chips" class="btnrow">
+      Presets:
+      <button class="chip" data-v="60">Sharp</button>
+      <button class="chip" data-v="500">Just right</button>
+      <button class="chip" data-v="930">Very blurry</button>
+      <button class="chip" id="vote-auto">Pause auto-play</button>
+    </div>
+  </fieldset>
+  <p class="cap"><b>Figure 2.</b> <i>A toy 2-D spiral flow made for this page to show the mechanism.</i> You can drag the orange dot to change position and change the blur using the slider. <b style="color:var(--red)">Sharp</b>: the whole vote goes to a single memory, so the answer is a copy of its arrow (<i>replay</i>). <b>Very blurry</b>: every vote is equally assigned, the arrows cancel into a washed-out average. In between, a handful of close memories agree on a good answer.</p>
+</div>
+
+<p>In the paper's notation, memory <span class="math">j</span> gets weight</p>
+<p class="center formula">α<sub><i>j</i></sub> ∝ exp( − distance² ÷ 2 σ ² )</p>
+<p class="center small" style="margin-top:-.3em">closer memories weigh more; σ² is the blur</p>
+<p>and the model's answer is the weighted average of every memory's arrow. This is a classic statistical recipe (a kernel average), now shown to be exactly what an ideal flow-matching model computes from its bank.</p>
+<p class="note"><b>A small spoiler.</b> In the demo, the most accurate setting isn't “no replay at all”. It is a <i>balance</i>. Additionally, if the memory bank were missing the right kind of arrow, no balance would be enough.</p>
+
+<!-- ================= 4. DIAL ================= -->
+<h2 id="dial">When copying starts</h2>
+<p>Compare <b>how far apart the memories are</b> with <b>how blurry the model is</b>. That ratio, <span class="math">κ</span> (“kappa”), is the concentration.</p>
+<p class="center formula"><span class="math">κ</span> = <span class="math">d · V</span> ÷ <span class="math">σ²</span></p>
+<p class="center small" style="margin-top:-.3em"><b>d</b>: numbers describing one state (dimension) &middot; <b>V</b>: typical spread between memories, per number &middot; <b>σ²</b>: blur</p>
+<p><b>Small κ:</b> memories look alike relative to the blur, so they all vote. <b>Large κ:</b> memories look very different, so the one nearest the query wins outright.</p>
+<p>We note two points. (1) Replay sets in once κ passes a threshold of order <span class="math">log M</span>, so a bank ten times bigger needs only a <i>fixed amount</i> more. (2) κ grows <i>in proportion to the dimension</i>, so models of high-dimensional data slide towards replay unless their blur grows too.</p>
+<p class="note"><b>Try the three setting changes</b> under the figure: grow the dimension, add memories, or sharpen the model. Watch the orange dot travel along the curve.</p>
+
+<div class="fig">
+  <p class="readout">
+    Status: <span class="verdict mid" id="kp-verdict">…</span>
+    &nbsp;|&nbsp; κ = <b id="kp-kappa">–</b>
+    &nbsp;|&nbsp; Memories effectively voting: <b id="kp-ess">–</b>
+  </p>
+  <table class="plain two">
+    <tr>
+      <td style="width:63%"><svg id="kp-chart" role="img" aria-label="Chart of how many memories effectively vote against concentration kappa, with blending, transition and replay zones and a moving marker."></svg></td>
+      <td><svg id="kp-bars" role="img" aria-label="Bars showing how the vote is shared among memories."></svg></td>
+    </tr>
+  </table>
+  <fieldset>
+    <legend>Controls</legend>
+    <table class="plain ctl">
+      <tr><td><label for="kp-M">Memory bank size, <i>M</i>:</label></td><td><input id="kp-M" type="range" min="0" max="1000"></td><td><output id="kp-M-out"></output></td><td class="small">more stored moves</td></tr>
+      <tr><td><label for="kp-d">Dimension, <i>d</i>:</label></td><td><input id="kp-d" type="range" min="0" max="1000"></td><td><output id="kp-d-out"></output></td><td class="small">numbers needed to describe one state</td></tr>
+      <tr><td><label for="kp-s">Blur, <i>σ²</i>:</label></td><td><input id="kp-s" type="range" min="0" max="1000"></td><td><output id="kp-s-out"></output></td><td class="small">spread between memories fixed at V = 1</td></tr>
+    </table>
+    <div class="btnrow">
+      Animations:
+      <button class="chip" id="kp-play-d">Grow the dimension</button>
+      <button class="chip" id="kp-play-M">Add more memories</button>
+      <button class="chip" id="kp-play-s">Sharpen the model</button>
+    </div>
+  </fieldset>
+  <p class="cap"><b>Figure 3.</b> <i>Idealised version of the paper's Theorem 1, with every other memory the same distance away. The paper's Fig. 2 shows the same pattern on Lorenz-96.</i> Feel free to move any slider. The curve is the <i>typical</i> number of memories effectively voting (the effective sample size, ESS) at each κ; faint grey curves are other bank sizes. The <span class="k-red">dashed red line</span> marks where it falls to 2, which moves right only like log M. The bars show one random draw: the <span class="k-orange">orange</span> bar is the memory the query came from.</p>
+</div>
+
+<p>What happens as the dimension grows:</p>
+<ul>
+  <li><b>Blur stays fixed as dimension grows:</b> the vote collapses onto one memory. Replay.</li>
+  <li><b>Blur grows in step with dimension (σ² ∝ d):</b> the vote stays balanced.</li>
+  <li><b>Blur grows faster than dimension:</b> every memory gets an equal vote.</li>
+</ul>
+
+<!-- ================= 5. FLOOR ================= -->
+<h2 id="floor">A perfect vote can't invent a new answer</h2>
+<p>Whatever weights the model uses, its answer is a <i>weighted average of stored answers</i>. A weighted average can never stray outside the shape those stored answers span.</p>
+
+<div class="fig">
+  <p class="readout">
+    Status: <span class="verdict replay" id="hull-verdict">…</span>
+    &nbsp;|&nbsp; Error floor: <b id="hull-floor">–</b> units
+    &nbsp;|&nbsp; Stored answers: <b id="hull-n">–</b>
+  </p>
+  <p class="legend"><span><i class="dot" style="background:var(--blue)"></i>stored answer (one per memory)</span> <span><i class="dot" style="background:var(--blue);opacity:.3;border-radius:0"></i>everything any weighting can reach</span> <span><i class="dot" style="background:var(--green)"></i>model’s answer as the weights change</span> <span><i class="dot" style="background:var(--orange);border-radius:0;transform:rotate(45deg)"></i>what the model needs</span></p>
+  <svg id="hull-svg" role="img" aria-label="Velocity space: blue dots are stored answers, a shaded polygon is their convex hull containing all weighted averages, an orange target can be dragged, and a red line shows the unbeatable gap to the hull."></svg>
+  <p class="msg" id="hull-msg"></p>
+  <div class="btnrow">
+    <button class="chip" id="hull-add">Store an answer near the target</button>
+    <button class="chip" id="hull-reset">Reset</button>
+    <span class="small">(You can also click empty space in the figure to store an answer there.)</span>
+  </div>
+  <p class="cap"><b>Figure 4.</b> <i>Paper Theorem 4, for noise that doesn't change over flow time. Rescaling the blur alone doesn't move the floor.</i> This is an “answer space”: Each <span class="k-blue">blue dot</span> is the arrow stored with one memory. The <span class="k-blue">shaded region</span> (the <i>convex hull</i>, like a rubber band around the dots) holds every answer a weighted vote can produce; the faint dots are random weightings, all landing inside. The <span class="k-green">green dot</span> is the model's answer as its blur changes, also always inside. Drag the orange dot to change the target. If the <span class="k-orange">target</span> is outside, the <span class="k-red">red line</span> is a floor on the error that <b>no weighting can beat</b>. Storing a richer answer near the target is the only way to shrink it.</p>
+</div>
+
+<!-- ================= 6. TOGETHER ================= -->
+<h2 id="together">Two conflated, but fundamentally different questions</h2>
+<p><b>Concentration</b> asks how the vote is <i>shared</i>. <b>Coverage</b> asks whether any vote could say the right thing. Confusing them <del>is</del> was easy.</p>
+
+<table class="grid" id="matrix">
+  <tr>
+    <th></th>
+    <th>The memory bank <b>covers</b> the needed answer</th>
+    <th>The memory bank <b>doesn't cover</b> it</th>
+  </tr>
+  <tr>
+    <th>Vote copies one memory (replay)</th>
+    <td id="cell-rc"></td>
+    <td id="cell-ru"></td>
+  </tr>
+  <tr>
+    <th>Vote blends memories</th>
+    <td id="cell-bc"></td>
+    <td id="cell-bu"></td>
+  </tr>
+</table>
+<div id="matrix-key"></div>
+<p class="cap" style="text-align:center"><b>Figure 5.</b> The four cases in the same visual language as Figure 4.</p>
+
+<p class="note"><b>Main takeaway.</b> Stopping replay is not equivalent to increasing accuracy. Blurring the vote remedies the replay in the <i>top row</i>; only a richer bank, a better interpolation or a different probability path can fix the coverage constraint in the <i>right column</i>. Models can look “non-copying” and still be wrong for structural reasons.</p>
+
+<!-- ================= 7. EVIDENCE ================= -->
+<h2 id="evidence">Testing the theory</h2>
+<p>The experiments in the paper use Lorenz-63 and Lorenz-96, chaotic systems whose paths revisit but never repeat. Here, we have toy tests that evaluate the ideal closed-form model directly; a final toy test trains real (but small) neural networks.</p>
+
+<h3>Highlighted Finding 1: Different dimensions follow one curve</h3>
+<p>Changing the dimension, how many consecutive states are bundled together, or how the path between states is drawn: <b>all of it is absorbed by κ</b>. The same curve describes them all.</p>
+<p>Two supporting checks: pairwise separations between memories tighten at the predicted <span class="math">d<sup>−1/2</sup></span> rate, and the κ needed for replay grows logarithmically with bank size, as predicted.</p>
+
+<div class="fig">
+  <svg id="col-svg" role="img" aria-label="Curves of effective voters for six dimensions. Plotted against sharpness they are staggered; plotted against kappa they fall on one curve."></svg>
+  <p class="legend center" id="col-legend"></p>
+  <div id="col-chips" class="btnrow center">
+    Horizontal axis:
+    <button class="chip on" data-t="0">Sharpness (1 ÷ blur)</button>
+    <button class="chip" data-t="1">κ = d·V ÷ σ²</button>
+  </div>
+  <p class="cap"><b>Figure 6.</b> <i>Idealised illustration of paper Fig. 2a.</i>. Press a button to plot against blur or against κ. Plot against the blur and each dimension looks different. Re-label the axis as κ and six curves become one. The paper finds exactly this on Lorenz-96 across dimensions, window orders and interpolants.</p>
+</div>
+<p>You may ask, how can one number capture so much? In high dimensions, memories end up <i>almost the same distance apart</i>. That is the assumption behind the idealised curves in Figures 3 and 6.</p>
+
+<div class="fig">
+  <p class="readout">
+    Dimension <i>d</i> = <b id="dist-d-out">–</b>
+    &nbsp;|&nbsp; Spread of separations: <b id="dist-spread">–</b>
+    &nbsp;|&nbsp; <span class="verdict mid" id="dist-verdict">…</span>
+  </p>
+  <svg id="dist-svg" role="img" aria-label="Left: histogram of how far apart pairs of random points are, relative to the typical pair; it narrows as the dimension grows. Right: the spread against dimension on log-log axes, following a d to the minus one half line."></svg>
+  <fieldset>
+    <legend>Controls</legend>
+    <label for="dist-d">Dimension:</label>
+    <input id="dist-d" type="range" min="0" max="60" value="22">
+    <div id="dist-chips" class="btnrow">
+      Jump to:
+      <button class="chip" data-d="2"><i>d</i> = 2</button>
+      <button class="chip" data-d="10"><i>d</i> = 10</button>
+      <button class="chip" data-d="100"><i>d</i> = 100</button>
+      <button class="chip" data-d="1000"><i>d</i> = 1000</button>
+      <button class="chip" id="dist-play">Grow the dimension</button>
+    </div>
+  </fieldset>
+  <p class="cap"><b>Figure 7.</b> <i>Random Gaussian points. The paper reports this rate on its own experiments.</i>. Slide to change the dimension manually, or press the last button and watch an animation of it growing. Each of 60 random points represents a stored memory. The histogram counts how far apart each pair is, relative to the typical pair. In 2 dimensions the separations vary wildly, so some memories are far closer than others. By a few hundred dimensions nearly every pair is the same distance apart, and the spread shrinks like <i>d</i><sup>−½</sup> (<span class="k-red">red dashed line</span>; <span class="k-blue">blue dots</span> are measured here).</p>
+</div>
+
+
+<h3>Highlighted Finding 2: distance from the bank sets the best possible error</h3>
+<p>As test states move away from the stored trajectories, error rises steeply. The computed hull floor stays positive and <b>can't be crossed by any bandwidth or covariance</b>. <span class="small">(Paper Fig. 3.)</span></p>
+<div class="fig">
+  <p class="readout">
+    <span class="verdict mid" id="floor-verdict">…</span>
+    &nbsp;|&nbsp; Distance to nearest memory: <b id="floor-dist">–</b>
+    &nbsp;|&nbsp; Error floor: <b id="floor-floor">–</b>
+    &nbsp;|&nbsp; Error at this blur: <b id="floor-err">–</b>
+  </p>
+  <p class="legend"><span><i class="dot" style="background:var(--blue)"></i>stored memory</span> <span><i class="dot" style="background:var(--orange);border:1px solid #000"></i>query (drag it)</span> <span><i class="lg-line" style="border-top:3px solid var(--green)"></i> model's error as its blur changes</span> <span><i class="lg-line" style="border-top:3px dashed var(--red)"></i> floor: the best any weighting could do</span></p>
+  <svg id="floor-svg" role="img" aria-label="Left: a side view of the Lorenz attractor made of stored memories, with a draggable orange query. Right: the error of the model's answer against blur, with a red floor that rises as the query moves away from the memories."></svg>
+  <fieldset>
+    <legend>Controls</legend>
+    <label for="floor-sigma">Blur:</label>
+    <input id="floor-sigma" type="range" min="0" max="1000" value="520">
+    <output id="floor-sigma-out">medium</output>
+    <br><span class="small">The dashed orange circle is the area that counts as “similar”.</span>
+    <div id="floor-chips" class="btnrow">
+      Put the query:
+      <button class="chip" data-spot="on">On the attractor</button>
+      <button class="chip" data-spot="near">Just off it</button>
+      <button class="chip" data-spot="far">Well off it</button>
+      <button class="chip" data-spot="vfar">Far away</button>
+    </div>
+  </fieldset>
+  <p class="cap"><b>Figure 8.</b> <i>Simplified: noiseless stored arrows, with the query placed on the plane y = x. The floor is measured properly in Fig. 3 of the paper.</i>. Drag the orange query to change the location relative to the bank, or use the buttons. 1,500 memories from the real Lorenz-63 attractor (blue) each store the exact arrow at their state. The <span class="k-green">green curve</span> is the error of the model's weighted vote as its blur changes. The <span class="k-red">red dashed line</span> is the floor: the distance from the arrow the model needs to the nearest arrow any weighting of stored arrows could produce. On the attractor the floor is zero; as the query leaves it the floor climbs steeply, and no blur setting gets below it. A zero floor doesn't guarantee a small error, since finding the right weights is a separate problem.</p>
+</div>
+
+
+<h3>Highlighted Finding 3: Tailoring the blur's shape is not very helpful</h3>
+<p>Stretching the blur along the directions memories vary in is the provably best way to <i>reduce concentration</i>. But at matched concentration, tailored and plain blur have errors within ±10% in 212 of 288 comparisons. Concentration isn't the same as prediction quality. <span class="small">(Paper Fig. 4.)</span></p>
+<div class="fig">
+  <p class="readout">
+    <span class="verdict mid" id="tail-verdict">…</span><br>
+    Voters (typical): plain <b id="tail-vp">–</b>, tailored <b id="tail-vt">–</b>
+    &nbsp;|&nbsp; Error (typical): plain <b id="tail-ep">–</b>, tailored <b id="tail-et">–</b>
+  </p>
+  <p class="legend"><span><i class="dot" style="background:var(--blue)"></i>stored memory (bigger, darker = bigger vote)</span> <span><i class="dot" style="background:var(--orange);border:1px solid #000"></i>query (drag it)</span> <span>dashed outline = how far the blur reaches</span> <span><i class="lg-line" style="border-top:3px solid #4a4a4a"></i> plain blur</span> <span><i class="lg-line" style="border-top:3px solid var(--purple)"></i> tailored blur</span></p>
+  <svg id="tail-svg" role="img" aria-label="Two panels showing the same memories along a thin diagonal band, with a circular blur on the left and an elongated elliptical blur on the right. Below, a chart of typical error for both shapes, which separate when plotted against blur size and nearly coincide when plotted against the number of voters."></svg>
+  <fieldset>
+    <legend>Controls</legend>
+    <div id="tail-chips" class="btnrow" style="margin-top:0">
+      Compare the two shapes at the same:
+      <button class="chip on" data-m="area">blur size</button>
+      <button class="chip" data-m="voters">number of voters</button>
+    </div>
+    <label for="tail-v" id="tail-slabel">Blur size:</label>
+    <input id="tail-v" type="range" min="0" max="1000" value="520">
+    <output id="tail-v-out"></output>
+    <br>
+    <label for="tail-fr">True flow changes along the memories:</label>
+    <input id="tail-fr" type="range" min="0" max="100" value="50">
+    <output id="tail-fr-out"></output>
+    <div class="btnrow"><button class="chip" id="tail-redraw">Re-draw the memories</button> <span class="small">(new random sample; watch how much the result varies)</span></div>
+  </fieldset>
+  <p class="cap"><b>Figure 9.</b> <i>A toy 2-D example made for this page.</i>. 300 memories (blue) lie along a thin band. The dashed orange outline shows how far each blur shape reaches. <b>Same blur size:</b> both shapes are equally thin across the band, but the stretched one also extends along it and reaches many more memories, so it is less concentrated. <b>Same number of voters</b> (second button): the two error curves nearly coincide, so once concentration is matched the shape matters little. Slide “true flow changes” towards <i>quickly</i> and the tailored shape starts to lose (the paper finds errors within ±10% in 212 of 288 comparisons).</p>
+</div>
+
+
+<h3>Highlighted Finding 4: Trained networks only partly follow the ideal</h3>
+<p>Small MLPs trained on Lorenz-96 track the ideal model at low concentration. The wider network (512) inherits much more of its replay as concentration rises; the narrower one (128) departs from it and can do better off the bank, where it isn't confined to the hull. <i>Why</i> is left open. <span class="small">(Paper Fig. 5.)</span></p>
+<div class="fig">
+  <p class="readout">Network training steps: <b id="net-steps">0</b> &nbsp;|&nbsp; <span id="net-status">not started</span></p>
+  <p class="legend"><span><i class="dot" style="background:var(--blue)"></i>stored answers (slightly noisy)</span> <span><i class="lg-line" style="border-top:2px dotted #000"></i> true flow</span> <span><i class="lg-line" style="border-top:3px solid var(--green)"></i> ideal vote</span> <span><i class="lg-line" style="border-top:3px solid var(--purple)"></i> trained network</span></p>
+  <svg id="net-svg" role="img" aria-label="A one-dimensional plot. Blue dots are noisy stored answers in a shaded region. A green line shows the ideal weighted vote, which flattens outside the stored region. A purple line shows a small neural network trained live, which may fit the dots closely and continues beyond the region."></svg>
+  <table class="stats">
+    <tr><th></th><th>Gap to the stored answers<br><span class="small">small means it copies them</span></th><th>Error inside the shaded region</th><th>Error outside it</th></tr>
+    <tr><td><span class="k-green">Ideal vote</span></td><td id="net-k-gap">–</td><td id="net-k-in">–</td><td id="net-k-out">–</td></tr>
+    <tr><td><span class="k-purple">Trained network</span></td><td id="net-n-gap">–</td><td id="net-n-in">–</td><td id="net-n-out">–</td></tr>
+  </table>
+  <fieldset>
+    <legend>Controls</legend>
+    <label for="net-w">Network width:</label>
+    <input id="net-w" type="range" min="0" max="6" value="2">
+    <output id="net-w-out"></output>
+    <br>
+    <label for="net-sigma">Ideal vote's blur:</label>
+    <input id="net-sigma" type="range" min="0" max="1000" value="500">
+    <output id="net-sigma-out"></output>
+    <div class="btnrow">
+      <button class="chip" id="net-train">Train</button>
+      <button class="chip" id="net-reset">Restart the network</button>
+      <button class="chip" id="net-redraw">Re-draw the memories</button>
+    </div>
+  </fieldset>
+  <p class="cap"><b>Figure 10.</b> <i>A 1-D toy neural network trained live.</i>. A real network is training inside this page. Slide its width: a wide network hugs the blue dots (it copies the noisy stored answers, shown by the small gap in the first column), while a narrow one stays smooth. Inside the shaded region both follow the dots, but the wider the network, the more tightly it tracks their noise (and the more it wiggles). Outside it the ideal vote just flattens out, because a weighted vote can't leave the range of its stored answers; the network keeps going, sometimes closer to the truth and often not. Press <i>Re-draw</i> a few times: the details change from sample to sample.</p>
+</div>
+
+
+<h3>Open Questions</h3>
+<p>The concentration results are for queries drawn from stored components; extending them to arbitrary, off-bank queries is open. So are floors for general matrix-valued noise schedules, and the exact mechanism by which finite-size networks depart from the ideal model. <span class="small">(Paper §8.)</span></p>
+
+<!-- ================= 9. CITE ================= -->
+<h2 id="cite">Cite and reproduce</h2>
+<p>Thanks for engaging with the work! The paper is on arXiv at <a href="https://arxiv.org/abs/2611.38694">arXiv:2611.38694</a>. If you found this site cool and happen to be working on something related, please check out the paper!</p>
+<p>[ <a href="https://arxiv.org/abs/2611.38694">arXiv</a>
+| <a href="https://arxiv.org/pdf/2611.38694">PDF</a>
+| <a href="https://github.com/kj-andrade/trajectory_replay_concentration_coverage">GitHub repository</a> ]</p>
+
+<p><b>BibTeX</b> <button class="copy" data-target="bib">Copy</button></p>
+<pre id="bib">@misc{andrade2026replay,
+  title  = {Trajectory Replay in Sequential Flow Matching:
+            Concentration \&amp; Coverage},
+  author = {Andrade, Karan J. and Tobar, Felipe},
+  year   = {2026},
+  eprint = {2611.38694},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ML},
+  url    = {https://arxiv.org/abs/2611.38694}
+}</pre>
+
+<p><b>Reproduce</b> <button class="copy" data-target="run">Copy</button></p>
+<pre id="run">pip install -e .
+python -m scripts.run --exp onset --config configs/final.yaml
+python -m scripts.plot --all --results results --out figures
+python -m scripts.verify</pre>
+
+<hr>
+<p class="small">Karan J. Andrade &amp; Felipe Tobar &middot; Department of Mathematics, Imperial College London.<br>
+Code is MIT-licensed; the paper is excluded from that license. The interactive figures on this page are idealised illustrations written for explanation, not the paper's data.</p>
+
+</div>
+
+<script src="js/ess-table.js?v=20"></script>
+<script src="js/util.js?v=20"></script>
+<script src="js/hero.js?v=20"></script>
+<script src="js/story.js?v=20"></script>
+<script src="js/vote.js?v=21"></script>
+<script src="js/kappa.js?v=20"></script>
+<script src="js/hull.js?v=20"></script>
+<script src="js/collapse.js?v=21"></script>
+<script src="js/matrix.js?v=20"></script>
+<script src="js/dist.js?v=21"></script>
+<script src="js/floor.js?v=20"></script>
+<script src="js/tailor.js?v=20"></script>
+<script src="js/net.js?v=20"></script>
+<script src="js/main.js?v=20"></script>
+</body>
+</html>
